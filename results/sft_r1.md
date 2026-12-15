@@ -83,3 +83,9 @@ Phase E moved the library into layers. Names in the frozen text map as follows: 
 `objdel.geom.text` (grammar, parser) and `objdel.geom.shape` (canonical form, masks). `configs/r1_lfm.yaml` left the
 repository with the LFM path (CLEAN8, `fa15f46`); new runs are typed run specs in `specs/` (ADR 0018). The current
 package layout is in `docs/reference/package.md`.
+
+### Scope note (2026-12-14, added after the freeze; the sections above are not changed)
+
+This record covers only an early format warm-up test on LFM2.5-VL-450M, a model that was dropped. The project's
+results come from RLVE (GRPO graded by the GPU checker) on Qwen3-VL-2B: see [rl.md](rl.md). There, a short supervised
+warm-up teaches only the output format and gives RLVE its start checkpoint.

@@ -4,15 +4,15 @@
 
 **Vision-language models that draw outlines you can trust.**
 
-A small VLM outlines objects as exact polygons. A GPU-native geometry engine checks every outline,
-and reinforcement learning teaches the model from those checks.
+A small VLM outlines objects as exact polygons. It learns by RLVE, reinforcement learning in a verifiable
+environment, where the grader is a GPU-native geometry checker that scores every outline exactly.
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB)
 ![PyTorch](https://img.shields.io/badge/PyTorch-2.14-EE4C2C)
 ![CUDA](https://img.shields.io/badge/CUDA-13.0-76B900)
 
-<img src="assets/hero.svg" alt="Image to VLM to polygon outline to checker reward" width="900">
+<img src="assets/hero.svg" alt="Image to VLM to polygon outline; the GPU checker grades it and RLVE updates the model" width="900">
 
 </div>
 
@@ -25,18 +25,20 @@ can be trusted.
 
 ## What we built
 
-- **A model that writes geometry.** Qwen3-VL-2B, fine-tuned to return polygons (parts, rings and holes) as
-  structured output, not masks or prose.
-- **A checker that proves it.** A custom CUDA engine validates every polygon exactly and scores it against the
-  full set of expert answers, including topology: how many parts, how many holes.
-- **Training that rewards correctness.** Supervised fine-tuning, then GRPO reinforcement learning, where the
-  checker is the reward. Generation, training and checking share one GPU.
+- **A model that writes geometry.** Qwen3-VL-2B returns polygons (parts, rings and holes) as structured output,
+  not masks or prose.
+- **A grader that proves it.** A custom CUDA engine validates every polygon exactly and scores it against the full
+  set of expert answers, including topology: how many parts, how many holes.
+- **RLVE training.** GRPO reinforcement learning in which the GPU checker grades every answer and its grade is the
+  reward. Answers are checked and scored on the GPU; only the scores leave it. Generation, training and grading share
+  one GPU. A short supervised warm-up only teaches the output format; the accuracy comes from RLVE.
 
 ## Results
 
-Lung nodule outlining on LIDC-IDRI CT scans, scored on images the model never saw:
+Lung nodule outlining on LIDC-IDRI CT scans, scored on images the model never saw. Both columns are RLVE runs, graded
+by the GPU checker; the second continues from the first on shifted crops:
 
-| | First RL run | RL run on shifted views (headline) |
+| | RLVE run 1 (centred crops) | RLVE run 2 (shifted crops, adopted) |
 |---|---|---|
 | Overlap with experts (IoU, test, 2,200 images) | 0.645 | **0.735** |
 | Off-centre nodules (IoU, edge validation view) | 0.540 | **0.692** |
@@ -45,18 +47,19 @@ Lung nodule outlining on LIDC-IDRI CT scans, scored on images the model never sa
 - **Test set (2,200 images):** IoU 0.735, boundary F-score 0.902, 99.8 % valid outlines.
 - **Exact by construction:** 0 mismatches between the GPU engine and the reference checker on 195,809 cases.
 - **Fast:** 7.7 M polygons checked per second on one RTX 5090, 141x the first GPU build.
-- **Cheap:** the latest RL run trained 780 steps in 2 h 17 min on one GPU; the whole rental cost about $2.40.
+- **Cheap:** RLVE run 2 trained 780 steps in 2 h 17 min on one GPU; the whole rental cost about $2.40.
+- **Details:** both runs, the grader and the records are in [results/rl.md](results/rl.md).
 
-<img src="assets/rl_gallery.png" alt="Held-out CT crops: expert outlines in green, the model's outline in red, before and after RL" width="900">
+<img src="assets/rl_gallery.png" alt="Off-centre validation CT crops: expert outlines in green, the model's outline in red, RLVE run 1 above and the adopted RLVE run 2 below" width="900">
 
 ## How it works
 
-<img src="assets/pipeline.svg" alt="Data, supervised fine-tuning, then the reinforcement-learning loop" width="900">
+<img src="assets/pipeline.svg" alt="Data, a short format warm-up, then the RLVE loop graded by the GPU checker" width="900">
 
 1. **Data.** Expert annotations become certified polygon targets, with patient-level train, validation and test splits.
-2. **Fine-tune.** The model learns the output format and a first estimate of each shape.
-3. **Reinforce.** The model writes several outlines per image. The checker scores each one, and the model learns
-   from the differences.
+2. **Warm up.** A short supervised pass teaches the output format only: image in, polygon JSON out.
+3. **RLVE.** The model writes 8 outlines per image. The GPU checker grades each one against every expert outline,
+   and GRPO updates the model from the differences within the group.
 4. **Evaluate.** Every claim is reported with patient-level confidence intervals on held-out data.
 
 ## Quick start
@@ -87,7 +90,7 @@ cuda/            the geometry engine: one C++ source for the CPU build and the n
 src/objdel/      the library, in layers; each imports only the layers below it
   cli/           the `objdel <group> <command>` commands: data, train, eval, hub, box
   infra/         rented GPU boxes, preflight, the data bundle, the private model repo, secrets
-  rl/  sft/      reinforcement learning (GRPO) | supervised fine-tuning and checkpoint selection
+  rl/  sft/      RLVE training (GRPO, graded by the checker) | the format warm-up and checkpoint selection
   policy/        models, prompts, rows, caches, the sampler, evaluation
   data/          datasets, splits, the item store, targets, training windows
   verify/        reward, metrics, gates, the verifier API (no PyTorch)
